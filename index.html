@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!-- Template users: customize name, calendar IDs, API key, and links in app.js (top section). -->
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Shared Availability Calendar</title>
+    <link rel="preconnect" href="https://fonts.cdnfonts.com" />
+    <link href="https://fonts.cdnfonts.com/css/product-sans" rel="stylesheet" />
+    <style>
+      /* TEMPLATE SETTINGS (EDIT THESE CSS VARIABLES IF YOU WANT A DIFFERENT LOOK). */
+      :root {
+        --app-font: "Product Sans", "Google Sans", "Google Sans Text", Roboto, Arial, sans-serif;
+        --page-bg: #f1f3f4;
+        --text-color: #202124;
+        --surface: #ffffff;
+        --surface-2: #f8f9fa;
+        --outline: #dadce0;
+        --outline-soft: #e8eaed;
+        --code-bg: #eef2f8;
+        --fab-bg: #0957d0;
+        --fab-text: #ffffff;
+        --primary: #1a73e8;
+        --primary-hover: #1765cc;
+        --primary-text: #ffffff;
+        --overlay: rgba(32, 33, 36, 0.45);
+        --sheet-shadow: 0 -10px 40px rgba(60, 64, 67, 0.3);
+        --field-bg: #ffffff;
+        --field-focus: #1a73e8;
+        --field-label: #5f6368;
+        color-scheme: light;
+      }
+
+      :root[data-theme="dark"] {
+        --page-bg: #0f1115;
+        --text-color: #e8eaed;
+        --surface: #202124;
+        --surface-2: #2b2c30;
+        --outline: #3c4043;
+        --outline-soft: #3c4043;
+        --code-bg: #303134;
+        --fab-bg: #74aefc;
+        --fab-text: #202124;
+        --primary: #8ab4f8;
+        --primary-hover: #a8c7fa;
+        --primary-text: #202124;
+        --overlay: rgba(0, 0, 0, 0.55);
+        --sheet-shadow: 0 -12px 34px rgba(0, 0, 0, 0.6);
+        --field-bg: #202124;
+        --field-focus: #8ab4f8;
+        --field-label: #bdc1c6;
+        color-scheme: dark;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        font-family: inherit;
+      }
+
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        font-family: var(--app-font);
+        background: var(--page-bg);
+        color: var(--text-color);
+      }
+
+      input,
+      select,
+      button,
+      textarea {
+        font: inherit;
+      }
+
+      body.sheet-open {
+        overflow: hidden;
+      }
+
+      .page {
+        width: 100%;
+        height: 100%;
+      }
+
+      .empty-state {
+        width: 100%;
+        height: 100%;
+        display: grid;
+        place-items: center;
+        padding: 1.5rem;
+      }
+
+      .card {
+        max-width: 720px;
+        background: var(--surface);
+        border: 1px solid var(--outline-soft);
+        border-radius: 12px;
+        padding: 1.25rem;
+        line-height: 1.5;
+        box-shadow: 0 2px 20px rgba(60, 64, 67, 0.16);
+      }
+
+      .card h1 {
+        margin: 0 0 0.75rem;
+        font-size: 1.1rem;
+      }
+
+      .card code {
+        background: var(--code-bg);
+        padding: 0.1rem 0.35rem;
+        border-radius: 4px;
+      }
+
+      #calendar-frame {
+        border: 0;
+        width: 100%;
+        height: 100%;
+        background: var(--page-bg);
+      }
+
+      :root[data-theme="dark"] #calendar-frame {
+        /* Google embed has limited native theming; this gives a usable dark look. */
+        filter: invert(1) hue-rotate(180deg) saturate(0.9);
+      }
+
+      .fab {
+        position: fixed;
+        right: 32px;
+        bottom: 64px;
+        width: 58px;
+        height: 58px;
+        padding: 0;
+        display: grid;
+        place-items: center;
+        border: 0;
+        border-radius: 999px;
+        background: var(--fab-bg);
+        color: var(--fab-text);
+        cursor: pointer;
+        box-shadow: none;
+        z-index: 50;
+        transition: transform 0.18s ease, box-shadow 0.18s ease;
+      }
+
+      .fab[hidden] {
+        display: none !important;
+      }
+
+      .fab-above {
+        bottom: calc(64px + 58px + 12px);
+      }
+
+      .fab:hover {
+        transform: translateY(-1px);
+        box-shadow: none;
+      }
+
+      .fab:active {
+        transform: translateY(0);
+      }
+
+      .fab-icon {
+        width: 28px;
+        height: 28px;
+        display: block;
+      }
+
+      :root[data-theme="dark"] .fab-icon {
+        filter: brightness(0);
+      }
+
+      .sheet-overlay {
+        position: fixed;
+        inset: 0;
+        background: var(--overlay);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.22s ease;
+        z-index: 40;
+      }
+
+      .sheet-overlay.visible {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      .event-sheet {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        opacity: 0;
+        transition: opacity 0.22s ease;
+        z-index: 45;
+        pointer-events: none;
+      }
+
+      .event-sheet.open {
+        opacity: 1;
+        pointer-events: auto;
+      }
+
+      .event-sheet-panel {
+        width: min(720px, calc(100vw - 48px));
+        max-height: calc(100vh - 48px);
+        overflow: auto;
+        background: var(--surface);
+        border: 1px solid var(--outline-soft);
+        border-radius: 24px;
+        box-shadow: var(--sheet-shadow);
+        padding: 22px 22px 24px;
+        transform: translateY(40px);
+        transition: transform 1s cubic-bezier(0.2, 0, 0, 1);
+      }
+
+      .event-sheet.open .event-sheet-panel {
+        transform: translateY(0);
+      }
+
+      .sheet-header {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        margin-bottom: 16px;
+      }
+
+      .sheet-title {
+        margin: 0;
+        font-size: 1.2rem;
+        font-weight: 500;
+        letter-spacing: 0.01em;
+      }
+
+      .sheet-close {
+        width: 36px;
+        height: 36px;
+        border: 0;
+        border-radius: 18px;
+        background: transparent;
+        color: var(--field-label);
+        font-size: 1.35rem;
+        cursor: pointer;
+      }
+
+      .sheet-close:hover {
+        background: var(--surface-2);
+      }
+
+      .availability-results {
+        margin-top: 0;
+        padding-top: 0;
+        border-top: 1px solid transparent;
+        max-height: 0;
+        opacity: 0;
+        overflow: hidden;
+        pointer-events: none;
+        transform: translateY(12px);
+        transition:
+          max-height 0.44s cubic-bezier(0.2, 0, 0, 1),
+          opacity 0.34s ease,
+          transform 0.44s cubic-bezier(0.2, 0, 0, 1),
+          margin-top 0.44s cubic-bezier(0.2, 0, 0, 1),
+          padding-top 0.44s cubic-bezier(0.2, 0, 0, 1),
+          border-color 0.44s ease;
+      }
+
+      .availability-results.is-open {
+        margin-top: 16px;
+        padding-top: 14px;
+        border-top-color: var(--outline-soft);
+        max-height: 560px;
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateY(0);
+      }
+
+      .availability-results-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 8px;
+      }
+
+      .availability-results-title {
+        margin: 0;
+        font-size: 0.9rem;
+        font-weight: 500;
+        color: var(--field-label);
+      }
+
+      #availability-output {
+        width: 100%;
+        min-height: 200px;
+        border-radius: 12px;
+        border: 1px solid var(--outline);
+        padding: 10px 12px;
+        font-size: 0.92rem;
+        line-height: 1.45;
+        color: var(--text-color);
+        background: var(--field-bg);
+        resize: vertical;
+      }
+
+      #availability-output:focus {
+        border-color: var(--field-focus);
+        box-shadow: 0 0 0 1px var(--field-focus);
+        outline: none;
+      }
+
+      .availability-results-status {
+        margin: 8px 2px 0;
+        font-size: 0.82rem;
+        color: var(--field-label);
+      }
+
+      .sheet-fields {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .field {
+        display: grid;
+        gap: 6px;
+      }
+
+      .field-full {
+        grid-column: 1 / -1;
+      }
+
+      .field label {
+        font-size: 0.82rem;
+        font-weight: 500;
+        color: var(--field-label);
+      }
+
+      .field input,
+      .field select {
+        width: 100%;
+        height: 42px;
+        border-radius: 12px;
+        border: 1px solid var(--outline);
+        padding: 0 12px;
+        font-size: 0.93rem;
+        color: var(--text-color);
+        background: var(--field-bg);
+        outline: none;
+      }
+
+      .field select {
+        -webkit-appearance: none;
+        appearance: none;
+        padding-right: 40px;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235F6368' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 18px center;
+        background-size: 14px 14px;
+        color: var(--text-color);
+      }
+
+      :root[data-theme="dark"] .field select {
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23E8EAED' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+      }
+
+      .field input:focus,
+      .field select:focus {
+        border-color: var(--field-focus);
+        box-shadow: 0 0 0 1px var(--field-focus);
+      }
+
+      .sheet-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 10px;
+        margin-top: 18px;
+      }
+
+      .btn {
+        height: 38px;
+        border-radius: 999px;
+        padding: 0 16px;
+        font-size: 0.9rem;
+        font-weight: 500;
+        border: 1px solid transparent;
+        cursor: pointer;
+        font-family: inherit;
+      }
+
+      .btn-secondary {
+        color: var(--primary);
+        background: transparent;
+      }
+
+      .btn-secondary:hover {
+        background: color-mix(in srgb, var(--primary) 10%, transparent);
+      }
+
+      .btn-primary {
+        background: var(--primary);
+        color: var(--primary-text);
+      }
+
+      .btn-primary:hover {
+        background: var(--primary-hover);
+      }
+
+      @media (max-width: 640px) {
+        .fab {
+          right: 16px;
+          bottom: 16px;
+        }
+
+        .fab-above {
+          bottom: calc(16px + 58px + 12px);
+        }
+
+        .event-sheet-panel {
+          padding: 18px 16px 20px;
+          width: calc(100vw - 24px);
+          max-height: calc(100vh - 24px);
+          border-radius: 20px;
+        }
+
+        .sheet-fields {
+          grid-template-columns: 1fr;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page" id="app"></main>
+    <a id="calendly-link" class="fab fab-above" href="#" aria-label="Open Calendly">
+      <img class="fab-icon" src="calendly.svg" alt="" />
+    </a>
+    <button id="open-event-sheet" class="fab" type="button" aria-label="Get availability">
+      <img class="fab-icon" src="calendar.svg" alt="" />
+    </button>
+    <div id="sheet-overlay" class="sheet-overlay" hidden></div>
+    <section id="event-sheet" class="event-sheet" aria-hidden="true">
+      <div class="event-sheet-panel">
+        <div class="sheet-header">
+          <h2 id="sheet-title" class="sheet-title">Get Availability</h2>
+        </div>
+        <form id="event-sheet-form">
+          <div class="sheet-fields">
+            <div class="field">
+              <label id="label-start-date" for="block-start-date">Get availability starting...</label>
+              <input id="block-start-date" name="startDate" type="date" required />
+            </div>
+            <div class="field">
+              <label id="label-end-date" for="block-end-date">Until...</label>
+              <input id="block-end-date" name="endDate" type="date" required />
+            </div>
+            <div class="field">
+              <label id="label-start-time" for="block-start-time">Between my...</label>
+              <input id="block-start-time" name="startTime" type="time" required />
+            </div>
+            <div class="field">
+              <label id="label-end-time" for="block-destination-end-time">And...</label>
+              <input id="block-destination-end-time" name="destinationEndTime" type="time" required />
+            </div>
+            <div class="field">
+              <label id="label-time-zone" for="block-timezone">I am currently in...</label>
+              <select id="block-timezone" name="timeZone" required></select>
+            </div>
+            <div class="field">
+              <label id="label-buffer" for="block-buffer">With a buffer of...</label>
+              <input id="block-buffer" name="bufferMinutes" type="number" min="0" step="5" required />
+            </div>
+          </div>
+          <div class="sheet-actions">
+            <button id="cancel-event-sheet" class="btn btn-secondary" type="button">Cancel</button>
+            <button id="submit-event-sheet" class="btn btn-primary" type="submit">Get Availability</button>
+          </div>
+        </form>
+        <section id="availability-results" class="availability-results" aria-hidden="true">
+          <div class="availability-results-header">
+            <h3 id="availability-results-title" class="availability-results-title">Copy-Pastable Availability</h3>
+            <button id="copy-availability" class="btn btn-secondary" type="button">Copy</button>
+          </div>
+          <textarea id="availability-output" readonly aria-label="Availability output"></textarea>
+          <p id="availability-results-status" class="availability-results-status" aria-live="polite"></p>
+        </section>
+      </div>
+    </section>
+    <script src="app.js"></script>
+  </body>
+</html>
